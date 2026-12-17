@@ -274,6 +274,35 @@ def get_appointment_history(db, patient_email: str):
     ]
 
 
+def list_appointments(db, date: str = None, specialization: str = None):
+    """All appointments on one day (default today), for the staff schedule view."""
+    day = _normalize_appointment_date(date) if date else datetime.now().strftime("%Y-%m-%d")
+    query = db.query(Appointment).filter(Appointment.appointment_date == day)
+    doctors = {doctor.id: doctor for doctor in db.query(Doctor).all()}
+    if specialization:
+        doctor_ids = [d.id for d in doctors.values() if (d.specialization or "").lower() == specialization.lower()]
+        query = query.filter(Appointment.doctor_id.in_(doctor_ids or [-1]))
+
+    rows = query.order_by(Appointment.appointment_time.asc(), Appointment.id.asc()).all()
+    return {
+        "date": day,
+        "appointments": [
+            {
+                "appointment_id": f"APT-{appt.id}",
+                "patient_name": appt.patient_name,
+                "patient_email": appt.patient_email,
+                "doctor_name": appt.doctor_name,
+                "specialization": doctors[appt.doctor_id].specialization if appt.doctor_id in doctors else None,
+                "appointment_date": appt.appointment_date,
+                "appointment_time": appt.appointment_time,
+                "status": appt.status,
+                "created_at": appt.created_at.isoformat() if appt.created_at else None,
+            }
+            for appt in rows
+        ],
+    }
+
+
 def cancel_appointment(db, appointment_id: int):
     appointment = db.query(Appointment).filter(Appointment.id == appointment_id).first()
     if not appointment:

@@ -3,6 +3,9 @@ from datetime import datetime
 
 from app.db.models import Appointment, Doctor, Slot
 
+# Statuses that use up a slot; cancelled appointments free theirs.
+OCCUPYING_STATUSES = {"booked", "rescheduled", "completed", "no_show"}
+
 
 def _parse_date(value):
     if not value:
@@ -49,21 +52,31 @@ def get_demand_report(db, start_date: str = None, end_date: str = None):
         if slot.is_available:
             slot_supply[specialization]["available_slots"] += 1
 
+    # Slots repeat every day, so capacity for the period is daily slots x number of days.
+    if start and end:
+        days_in_period = (end - start).days + 1
+    else:
+        days_in_period = max(len(by_day), 1)
+    occupied_by_specialization = Counter(
+        doctor_specializations.get(appointment.doctor_id, "unknown")
+        for appointment in appointments
+        if appointment.status in OCCUPYING_STATUSES
+    )
+
     demand_by_specialization = []
     for specialization, booking_count in by_specialization.items():
         supply = slot_supply.get(specialization, {"total_slots": 0, "available_slots": 0})
+        capacity = supply["total_slots"] * days_in_period
+        occupied = occupied_by_specialization.get(specialization, 0)
         demand_by_specialization.append(
             {
                 "specialization": specialization,
                 "booked_appointments": booking_count,
+                "occupied_slots": occupied,
                 "total_slots": supply["total_slots"],
                 "available_slots": supply["available_slots"],
-                "utilization_percent": round(
-                    (booking_count / supply["total_slots"]) * 100,
-                    2,
-                )
-                if supply["total_slots"]
-                else 0,
+                "capacity": capacity,
+                "utilization_percent": round((occupied / capacity) * 100, 2) if capacity else 0,
             }
         )
 
@@ -71,6 +84,7 @@ def get_demand_report(db, start_date: str = None, end_date: str = None):
         "period": {
             "start_date": start_date,
             "end_date": end_date,
+            "days": days_in_period,
         },
         "total_appointments": len(appointments),
         "appointments_by_status": dict(by_status),

@@ -1,5 +1,16 @@
 sessions = {}
 session_locks = {}
+session_owners = {}
+
+
+def claim_session(session_id, user_id) -> bool:
+    """Bind a chat session to the first user who uses it. Returns False if another user owns it."""
+    owner = session_owners.setdefault(session_id, user_id)
+    return owner == user_id
+
+
+def is_new_session(session_id) -> bool:
+    return session_id not in sessions
 
 
 def get_session(session_id):

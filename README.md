@@ -89,13 +89,23 @@ For existing databases or production-style schema changes, use Alembic:
 alembic upgrade head
 ```
 
-### 4. Start Ollama
+### 4. Load Demo Data (optional)
+
+For a walkthrough, load five doctors with daily slots, one account per role, and about 85 sample appointments spread over the past and next 7 days:
+
+```bash
+python -m scripts.seed_demo --password "choose-a-demo-password"
+```
+
+This creates `admin@clinic.example`, `receptionist@clinic.example`, `doctor@clinic.example`, `patient@clinic.example` and `analyst@clinic.example`, all with the password you pass. The script skips anything that already exists, so it is safe to run twice.
+
+### 5. Start Ollama
 
 ```bash
 ollama run llama3
 ```
 
-### 5. Start API
+### 6. Start API
 
 ```bash
 uvicorn app.main:app --reload
@@ -107,6 +117,16 @@ API docs:
 http://127.0.0.1:8000/docs
 ```
 
+Use the **Authorize** button in the docs with a token from `POST /auth/login` to call protected endpoints.
+
+### 7. Run Tests
+
+```bash
+python -m unittest discover -s tests -v
+```
+
+The tests use a temporary SQLite database and a stubbed LLM, so they need neither PostgreSQL nor Ollama.
+
 ## Web UI
 
 The repo includes a browser UI in `frontend/` (plain HTML, CSS and JavaScript, no build step). FastAPI serves it at:
@@ -115,46 +135,67 @@ The repo includes a browser UI in `frontend/` (plain HTML, CSS and JavaScript, n
 http://127.0.0.1:8000/ui/
 ```
 
-| Section | Who can use it | What it does |
+Nothing is visible until you sign in. On a brand-new database the sign-in page asks you to create the first admin instead.
+
+| Section | Who sees it | What it does |
 | --- | --- | --- |
-| Chat | Everyone | Multi-turn booking chat over `/chat`, with tap-to-answer chips for language, specialization, time preference and suggested slots |
-| Book | Everyone can view; patient, receptionist and admin can book | Pick a specialization and date, see open and taken times, and book through `/book` |
-| Appointments | Admin, receptionist, doctor, patient | Look up history by email; staff can reschedule or cancel |
-| Analytics | Admin, analyst | Status totals, appointments by day, demand by specialization and by doctor |
-| Audit log | Admin | Recent sensitive staff actions |
+| Chat | Admin, receptionist, patient | Multi-turn booking over `/chat`. Tap-to-answer chips, voice input through the browser's speech recognition, and optional read-aloud replies. Patients skip the name and email steps because bookings go to their own account |
+| Book | Admin, receptionist, patient, doctor (view only) | Pick a specialization and date, see open and taken times, and book through `/book` |
+| Appointments | Admin, receptionist, doctor | Daily schedule across all doctors with day navigation, status filters, reschedule and cancel; click a patient to open their history |
+| My appointments | Patient | The patient's own appointment history |
+| Analytics | Admin, analyst | Status totals, appointments by day (click a day to open its schedule), demand and capacity used by specialization, appointments by doctor |
+| Users | Admin | Create accounts, change roles, and disable or re-enable sign-in |
+| Audit log | Admin | Sign-ins, failed sign-ins and every sensitive staff action, with search |
 
-Sign in or create an account from the top-right button. The first account created can choose any role, so create an admin first.
-
-The UI reads doctors from `GET /doctors`. Add doctors and slots to the database before booking.
+Voice input works in Chrome and Edge. Speech is recognised by the browser's own speech service, not by this server.
 
 ## Authentication
 
-The API uses signed bearer tokens. Passwords are stored with PBKDF2 hashes.
+Every API endpoint requires a signed bearer token, except these:
 
-Roles:
+| Endpoint | Why it is public |
+| --- | --- |
+| `GET /` | Health check |
+| `GET /auth/setup` | Tells the sign-in page whether the first admin still needs to be created |
+| `POST /auth/register` | Creates the first admin on an empty database; closed after that |
+| `POST /auth/login` | Sign in |
+| `GET /appointments/cancel/{token}`, `POST /appointments/action` | Authorised by a signed appointment token that expires after 7 days |
 
-- `admin`
-- `receptionist`
-- `doctor`
-- `patient`
-- `analyst`
+A test in `tests/test_auth.py` walks every registered route and fails if any other endpoint answers without a token.
 
-Bootstrap behavior:
+Who can sign in:
 
-- If no users exist, `POST /auth/register` can create the first user with any valid role.
-- After users exist, public registration can only create `patient` users.
-- Staff users must be created by an authenticated admin through `POST /auth/users`.
+- Only accounts an admin has created. Public registration is closed once the first admin exists (set `ALLOW_PUBLIC_REGISTRATION=true` to let people self-register as patients).
+- Admins disable an account from the Users page or `PATCH /auth/users/{id}`. A disabled user cannot sign in, and any token they already hold stops working on the next request.
+- Five failed sign-ins for one email within 15 minutes lock that email out for 15 minutes (`429 Too Many Requests`). Limits are configurable with `MAX_FAILED_LOGINS`, `FAILED_LOGIN_WINDOW_SECONDS` and `LOGIN_LOCKOUT_SECONDS`.
+- An admin cannot disable or demote their own account, and the last active admin cannot be removed.
+- Sign-ins and failed sign-ins are written to the audit log.
 
-### Register
+Passwords are stored as salted PBKDF2-SHA256 hashes. Tokens are HMAC-SHA256 signed with `APP_SECRET_KEY`. If that variable is missing, the app generates a random key at startup instead of using a known default, so tokens cannot be forged; sign-ins then end when the server restarts.
+
+Chat sessions are bound to the user who started them, so one user cannot continue another user's conversation.
+
+Roles: `admin`, `receptionist`, `doctor`, `patient`, `analyst`.
+
+### First Admin
 
 ```json
 POST /auth/register
 {
   "name": "Sahil",
   "email": "sahil@example.com",
-  "password": "strong-password",
-  "role": "admin"
+  "password": "strong-password"
 }
+```
+
+Only works while the database has no users. The account is always created as `admin`.
+
+### Manage Users (admin)
+
+```http
+GET /auth/users
+POST /auth/users            {"name", "email", "password", "role"}
+PATCH /auth/users/{id}      {"role": "doctor"} or {"is_active": false}
 ```
 
 ### Login
@@ -294,10 +335,13 @@ POST /appointments/action
 
 ## Conversational Chat
 
-The `/chat` route keeps an in-memory session and walks the patient through language selection, name, email, phone, specialization, and time selection.
+Requires role: `admin`, `receptionist`, or `patient`.
+
+The `/chat` route keeps an in-memory session and walks through language selection, name, email, phone, specialization, and time selection. For patients, name and email come from their account, so those steps are skipped. A session belongs to the user who started it. Profile answers (name, email, phone) are handled without calling the LLM, and if Ollama is down the chat says so instead of failing.
 
 ```json
 POST /chat
+Authorization: Bearer <access_token>
 {
   "session_id": "user-001",
   "text": "Book appointment"
@@ -455,19 +499,21 @@ Audited actions include booking, history access, cancel/reschedule, consent acce
 
 ## AI Booking Endpoints
 
-Extract intent:
+Extract intent (any signed-in user):
 
-```http
+```json
 POST /ai/extract
+{"text": "Cardiologist tomorrow at 10", "language": "en"}
 ```
 
-Book from natural language:
+Book from natural language (`admin`, `receptionist` or `patient`):
 
-```http
+```json
 POST /ai/book
+{"text": "Book a cardiologist at 10"}
 ```
 
-These endpoints use the LLM service to parse user text into booking fields.
+Patients always book for their own account. Staff must also send `patient_name` and `patient_email`. Both endpoints return `503` if the LLM is unavailable.
 
 ## Operational Notes
 

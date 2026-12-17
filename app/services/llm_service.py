@@ -99,10 +99,14 @@ def get_prompt_by_language(language: str, text: str) -> str:
 def extract_intent(text: str, language: str = "en"):
     prompt = get_prompt_by_language(language, text)
 
-    response = ollama.chat(
-        model="llama3",
-        messages=[{"role": "user", "content": prompt}]
-    )
+    try:
+        response = ollama.chat(
+            model="llama3",
+            messages=[{"role": "user", "content": prompt}]
+        )
+    except Exception as exc:
+        print("LLM ERROR:", exc)
+        return {"error": "LLM unavailable", "unavailable": True}
 
     content = response["message"]["content"]
     print("RAW LLM OUTPUT:", content)

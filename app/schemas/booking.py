@@ -72,3 +72,8 @@ class AppointmentActionRequest(BaseModel):
     token: str
     new_date: Optional[str] = None
     new_time: Optional[str] = None
+
+
+class UserUpdateRequest(BaseModel):
+    role: Optional[str] = None
+    is_active: Optional[bool] = None

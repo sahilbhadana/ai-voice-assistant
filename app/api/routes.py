@@ -14,15 +14,24 @@ from app.schemas.booking import (
     RegisterRequest,
     RescheduleRequest,
     SessionLockRequest,
+    UserUpdateRequest,
 )
 from app.services.appointment_action_service import apply_appointment_action
 from app.services.audit_service import get_audit_logs, write_audit_log
-from app.services.auth_service import authenticate_user, register_user
+from app.services.auth_service import (
+    authenticate_user,
+    list_users,
+    needs_setup,
+    public_registration_enabled,
+    register_user,
+    update_user,
+)
 from app.services.booking_service import (
     book_appointment,
     get_available_slots,
     get_doctor_availability,
     get_appointment_history,
+    list_appointments,
     cancel_appointment,
     reschedule_appointment,
     send_upcoming_sms_reminders
@@ -72,7 +81,7 @@ def book(
 
 
 @router.get("/doctors")
-def doctors(db: Session = Depends(get_db)):
+def doctors(db: Session = Depends(get_db), user=Depends(get_current_user)):
     return {
         "doctors": [
             {"id": doctor.id, "name": doctor.name, "specialization": doctor.specialization}
@@ -82,7 +91,12 @@ def doctors(db: Session = Depends(get_db)):
 
 
 @router.get("/availability")
-def availability(specialization: str = Query(...), date: str = Query(None), db: Session = Depends(get_db)):
+def availability(
+    specialization: str = Query(...),
+    date: str = Query(None),
+    db: Session = Depends(get_db),
+    user=Depends(get_current_user)
+):
     try:
         result = get_doctor_availability(db, specialization, date=date)
     except ValueError as e:
@@ -92,12 +106,33 @@ def availability(specialization: str = Query(...), date: str = Query(None), db: 
     return result
 
 
+@router.get("/auth/setup")
+def auth_setup(db: Session = Depends(get_db)):
+    """Public: tells the sign-in page whether the first admin still has to be created."""
+    return {
+        "needs_setup": needs_setup(db),
+        "public_registration": public_registration_enabled(),
+    }
+
+
 @router.post("/auth/register")
 def register(req: RegisterRequest, db: Session = Depends(get_db)):
-    result = register_user(db, req.name, req.email, req.password, req.role)
+    if needs_setup(db):
+        # Bootstrap: the very first account is always an admin.
+        result = register_user(db, req.name, req.email, req.password, "admin", allow_staff_roles=True)
+    elif public_registration_enabled():
+        result = register_user(db, req.name, req.email, req.password, "patient")
+    else:
+        raise HTTPException(status_code=403, detail="Registration is closed. Ask an administrator to create your account.")
     if "error" in result:
         raise HTTPException(status_code=400, detail=result["error"])
+    write_audit_log(db, None, "register_user", "user", result["user"]["id"], {"role": result["user"]["role"], "email": result["user"]["email"]})
     return result
+
+
+@router.get("/auth/users")
+def users(db: Session = Depends(get_db), user=Depends(require_roles("admin"))):
+    return {"users": list_users(db)}
 
 
 @router.post("/auth/users")
@@ -110,15 +145,45 @@ def create_user(
     if "error" in result:
         raise HTTPException(status_code=400, detail=result["error"])
     write_audit_log(db, user, "create_user", "user", result["user"]["id"], {"role": result["user"]["role"]})
-    return result
+    return {"user": result["user"]}
+
+
+@router.patch("/auth/users/{user_id}")
+def edit_user(
+    user_id: int,
+    req: UserUpdateRequest,
+    db: Session = Depends(get_db),
+    user=Depends(require_roles("admin"))
+):
+    try:
+        result = update_user(db, user, user_id, role=req.role, is_active=req.is_active)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    if "error" in result:
+        raise HTTPException(status_code=result.get("status", 400), detail=result["error"])
+    write_audit_log(db, user, "update_user", "user", user_id, req.model_dump(exclude_none=True))
+    return {"user": result}
 
 
 @router.post("/auth/login")
 def login(req: LoginRequest, db: Session = Depends(get_db)):
     result = authenticate_user(db, req.email, req.password)
     if "error" in result:
+        write_audit_log(db, None, "login_failed", "user", details={"email": req.email.strip().lower(), "locked": bool(result.get("locked"))})
+        if result.get("locked"):
+            raise HTTPException(status_code=429, detail=result["error"], headers={"Retry-After": str(result["retry_after"])})
         raise HTTPException(status_code=401, detail=result["error"])
+    write_audit_log(db, _UserRef(result["user"]), "login", "user", result["user"]["id"])
     return result
+
+
+class _UserRef:
+    """Lightweight actor for audit entries written before a full User object is loaded."""
+
+    def __init__(self, data):
+        self.id = data["id"]
+        self.email = data["email"]
+        self.role = data["role"]
 
 
 @router.get("/auth/me")
@@ -129,6 +194,21 @@ def me(user=Depends(get_current_user)):
         "email": user.email,
         "role": user.role,
     }
+
+
+@router.get("/appointments")
+def appointments(
+    date: str = Query(None, description="YYYY-MM-DD; defaults to today"),
+    specialization: str = Query(None),
+    db: Session = Depends(get_db),
+    user=Depends(require_roles("admin", "receptionist", "doctor"))
+):
+    try:
+        result = list_appointments(db, date=date, specialization=specialization)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    write_audit_log(db, user, "view_schedule", "appointment", details={"date": result["date"], "specialization": specialization})
+    return result
 
 
 @router.post("/history")
@@ -173,7 +253,12 @@ def reschedule(
 
 
 @router.get("/slots")
-def slots(specialization: str = Query(...), date: str = Query(None), db: Session = Depends(get_db)):
+def slots(
+    specialization: str = Query(...),
+    date: str = Query(None),
+    db: Session = Depends(get_db),
+    user=Depends(get_current_user)
+):
     try:
         return {"available_slots": get_available_slots(db, specialization, date=date)}
     except ValueError as e:

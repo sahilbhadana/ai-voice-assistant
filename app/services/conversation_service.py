@@ -41,6 +41,8 @@ def get_response_text(language: str, key: str) -> str:
             "slot_unavailable": "is not available. Available slots:",
             "no_slots": "No slots available for this doctor.",
             "booking_success": "Your appointment is booked! A confirmation email has been sent to your address.",
+            "booking_success_no_email": "Your appointment is booked! We could not send the confirmation email, so please note the details below.",
+            "llm_unavailable": "The assistant's language model is offline right now. Please try again in a moment.",
             "booking_error": "Sorry, there was an error booking your appointment."
         },
         "hi": {
@@ -59,11 +61,22 @@ def get_response_text(language: str, key: str) -> str:
             "slot_unavailable": "उपलब्ध नहीं है। उपलब्ध स्लॉट:",
             "no_slots": "इस डॉक्टर के लिए कोई स्लॉट उपलब्ध नहीं है।",
             "booking_success": "आपका अपॉइंटमेंट बुक हो गया है! आपके पते पर एक पुष्टिकरण ईमेल भेजा गया है।",
+            "booking_success_no_email": "आपका अपॉइंटमेंट बुक हो गया है! हम पुष्टिकरण ईमेल नहीं भेज सके, कृपया नीचे दिए विवरण नोट कर लें।",
+            "llm_unavailable": "सहायक का भाषा मॉडल अभी उपलब्ध नहीं है। कृपया थोड़ी देर बाद फिर प्रयास करें।",
             "booking_error": "क्षमा करें, आपके अपॉइंटमेंट को बुक करने में त्रुटि हुई।"
         }
     }
 
     return responses.get(language, responses["en"]).get(key, "")
+
+
+def _next_profile_prompt(session) -> str:
+    """Which question to ask after the language is chosen, skipping details already known."""
+    if not session.get("patient_name"):
+        return "name_prompt"
+    if not session.get("patient_email"):
+        return "email_prompt"
+    return "phone_prompt"
 
 
 def handle_conversation(session_id, text, db):
@@ -79,24 +92,17 @@ def handle_conversation(session_id, text, db):
     # Step 1a: Language selection (first interaction)
     if not session.get("language"):
         # Check if user selected a language
-        if text.strip() == "1":
-            session["language"] = "en"
-            update_session(session_id, {"language": "en"})
-            return {"response": get_response_text("en", "name_prompt")}
-        elif text.strip() == "2":
-            session["language"] = "hi"
-            update_session(session_id, {"language": "hi"})
-            return {"response": get_response_text("hi", "name_prompt")}
+        if text.strip() in ("1", "2"):
+            chosen = "en" if text.strip() == "1" else "hi"
+            session["language"] = chosen
+            update_session(session_id, {"language": chosen})
+            return {"response": get_response_text(chosen, _next_profile_prompt(session))}
         else:
             # First time or invalid selection
             return {"response": get_response_text("en", "language_selection")}
 
     # Get current language
     language = session.get("language", "en")
-
-    # Step 2: Extract structured data from user input
-    extracted = extract_intent(text, language)
-    print("EXTRACTED:", extracted)
 
     # Step 2a: Collect patient info if not already collected
     if not session.get("patient_name"):
@@ -123,6 +129,12 @@ def handle_conversation(session_id, text, db):
         session["patient_phone"] = patient_phone or ""
         update_session(session_id, {"patient_phone": patient_phone or ""})
         return {"response": get_response_text(language, "specialization_prompt")}
+
+    # Step 2: Extract structured data from user input (profile answers above never need the LLM)
+    extracted = extract_intent(text, language)
+    print("EXTRACTED:", extracted)
+    if extracted.get("unavailable"):
+        return {"response": get_response_text(language, "llm_unavailable"), "error": "llm_unavailable"}
 
     # Step 2b: Normalize specialization
     if extracted.get("doctor_specialization"):
@@ -215,10 +227,11 @@ def handle_conversation(session_id, text, db):
             }
 
     # Step 7: Send confirmation email
+    email_sent = False
     if result.get("appointment_id"):
         appointment = result.get("appointment")
         if appointment:
-            send_booking_confirmation(
+            email_sent = send_booking_confirmation(
                 patient_name=session["patient_name"],
                 patient_email=session["patient_email"],
                 doctor_name=appointment.get("doctor_name", "Dr. Name"),
@@ -233,6 +246,6 @@ def handle_conversation(session_id, text, db):
     clear_session(session_id)
 
     return {
-        "response": get_response_text(language, "booking_success"),
+        "response": get_response_text(language, "booking_success" if email_sent else "booking_success_no_email"),
         "booking_result": result
     }

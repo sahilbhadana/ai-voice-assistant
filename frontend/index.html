@@ -7,252 +7,376 @@
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%231f6feb'/%3E%3Cpath d='M16 8v16M8 16h16' stroke='white' stroke-width='4' stroke-linecap='round'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="styles.css">
 </head>
-<body>
-  <header class="topbar">
-    <a class="brand" href="#chat">
-      <span class="brand-mark" aria-hidden="true">
-        <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
-      </span>
-      <span class="brand-name">Appointment Assistant</span>
-    </a>
-    <div class="account">
-      <div class="user-chip" id="user-chip" hidden>
-        <span class="avatar" id="user-avatar"></span>
-        <span class="user-meta">
-          <span class="user-name" id="user-name"></span>
-          <span class="user-role" id="user-role"></span>
-        </span>
-      </div>
-      <button class="btn btn-ghost" id="signout-btn" hidden>Sign out</button>
-      <button class="btn btn-primary" id="signin-btn">Sign in</button>
-    </div>
-  </header>
+<body class="booting">
 
-  <div class="layout">
-    <nav class="sidenav" aria-label="Sections">
-      <a href="#chat" data-view="chat" data-roles="*">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"/></svg>
-        <span>Chat</span>
-      </a>
-      <a href="#book" data-view="book" data-roles="*">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/></svg>
-        <span>Book</span>
-      </a>
-      <a href="#appointments" data-view="appointments" data-roles="admin,receptionist,doctor,patient">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/></svg>
-        <span>Appointments</span>
-      </a>
-      <a href="#analytics" data-view="analytics" data-roles="admin,analyst">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20V10M12 20V4M19 20v-7"/></svg>
-        <span>Analytics</span>
-      </a>
-      <a href="#audit" data-view="audit" data-roles="admin">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6z"/></svg>
-        <span>Audit log</span>
-      </a>
-    </nav>
-
-    <main>
-      <!-- Chat -->
-      <section class="view" id="view-chat" data-view="chat">
-        <div class="chat-shell">
-          <div class="chat-head">
-            <div>
-              <h1>Book by conversation</h1>
-              <p class="muted">Type what you need in English or Hindi. The assistant asks for anything missing.</p>
-            </div>
-            <div class="chat-head-actions">
-              <span class="session-tag" title="Chat session ID">Session <code id="session-id"></code></span>
-              <button class="btn btn-ghost" id="new-chat-btn">New conversation</button>
-            </div>
-          </div>
-          <div class="messages" id="messages" aria-live="polite"></div>
-          <div class="quick-replies" id="quick-replies"></div>
-          <form class="composer" id="composer">
-            <input id="composer-input" type="text" autocomplete="off" placeholder="Say hello to start, e.g. &quot;I need a cardiologist&quot;" aria-label="Message">
-            <button class="btn btn-primary" type="submit" id="send-btn">
-              <span>Send</span>
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
-            </button>
-          </form>
-        </div>
-      </section>
-
-      <!-- Book -->
-      <section class="view" id="view-book" data-view="book" hidden>
-        <div class="page-head">
-          <h1>Book an appointment</h1>
-          <p class="muted">Pick a specialization and date, choose an open time, then confirm the patient details.</p>
-        </div>
-        <div class="book-grid">
-          <div class="card">
-            <h2>1. Choose a time</h2>
-            <div class="field-row">
-              <label class="field">
-                <span>Specialization</span>
-                <select id="book-spec"></select>
-              </label>
-              <label class="field">
-                <span>Date</span>
-                <input type="date" id="book-date">
-              </label>
-            </div>
-            <div class="doctor-line" id="book-doctor"></div>
-            <div class="slot-grid" id="slot-grid"></div>
-            <div class="legend">
-              <span><i class="dot dot-open"></i>Open</span>
-              <span><i class="dot dot-taken"></i>Taken</span>
-              <span><i class="dot dot-picked"></i>Selected</span>
-            </div>
-          </div>
-          <div class="card">
-            <h2>2. Patient details</h2>
-            <div class="notice" id="book-signin-notice" hidden>
-              <a href="#" data-action="signin">Sign in</a> as a patient, receptionist or admin to book.
-            </div>
-            <form id="book-form" class="stack">
-              <label class="field"><span>Full name</span><input id="bf-name" required></label>
-              <label class="field"><span>Email</span><input id="bf-email" type="email" required></label>
-              <label class="field"><span>Phone <em>(optional, with country code)</em></span><input id="bf-phone" type="tel" placeholder="+91 98765 43210"></label>
-              <label class="check"><input type="checkbox" id="bf-consent"> Patient agrees to SMS and email reminders</label>
-              <div class="summary" id="book-summary">No time selected yet.</div>
-              <button class="btn btn-primary btn-block" type="submit" id="book-submit" disabled>Confirm booking</button>
-              <div class="form-msg" id="book-msg" role="status"></div>
-            </form>
-          </div>
-        </div>
-      </section>
-
-      <!-- Appointments -->
-      <section class="view" id="view-appointments" data-view="appointments" hidden>
-        <div class="page-head">
-          <h1>Appointments</h1>
-          <p class="muted" id="appts-sub">Look up a patient's appointment history by email.</p>
-        </div>
-        <div class="card">
-          <form class="toolbar" id="appts-form">
-            <label class="field grow">
-              <span>Patient email</span>
-              <input type="email" id="appts-email" required placeholder="patient@example.com">
-            </label>
-            <button class="btn btn-primary" type="submit">Show history</button>
-          </form>
-          <div class="form-msg" id="appts-msg" role="status"></div>
-          <div class="table-wrap">
-            <table class="table" id="appts-table" hidden>
-              <thead><tr><th>ID</th><th>Doctor</th><th>Date</th><th class="num">Time</th><th>Status</th><th>Booked on</th><th class="actions-col"></th></tr></thead>
-              <tbody></tbody>
-            </table>
-          </div>
-          <p class="empty" id="appts-empty" hidden>No appointments found for this email.</p>
-        </div>
-      </section>
-
-      <!-- Analytics -->
-      <section class="view" id="view-analytics" data-view="analytics" hidden>
-        <div class="page-head">
-          <h1>Demand analytics</h1>
-          <p class="muted">Bookings by status, specialization, doctor and day for the chosen period.</p>
-        </div>
-        <form class="toolbar card" id="analytics-form">
-          <label class="field"><span>From</span><input type="date" id="an-start"></label>
-          <label class="field"><span>To</span><input type="date" id="an-end"></label>
-          <button class="btn btn-primary" type="submit">Update</button>
-          <div class="form-msg" id="an-msg" role="status"></div>
-        </form>
-        <div class="tiles" id="an-tiles"></div>
-        <div class="an-grid">
-          <div class="card">
-            <h2>Appointments by day</h2>
-            <div class="colchart" id="an-days"></div>
-            <details class="data-table">
-              <summary>View as table</summary>
-              <div class="table-wrap"><table class="table" id="an-days-table"></table></div>
-            </details>
-          </div>
-          <div class="card">
-            <h2>Demand by specialization</h2>
-            <div class="barlist" id="an-specs"></div>
-          </div>
-          <div class="card">
-            <h2>Appointments by doctor</h2>
-            <div class="barlist" id="an-doctors"></div>
-          </div>
-        </div>
-      </section>
-
-      <!-- Audit -->
-      <section class="view" id="view-audit" data-view="audit" hidden>
-        <div class="page-head">
-          <h1>Audit log</h1>
-          <p class="muted">Every sensitive staff action, newest first.</p>
-        </div>
-        <div class="card">
-          <div class="toolbar">
+  <!-- ============ Sign-in gate ============ -->
+  <div class="gate" id="gate" hidden>
+    <div class="gate-card">
+      <aside class="gate-brand">
+        <span class="brand-mark big" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></span>
+        <h1>Appointment Assistant</h1>
+        <p>Hospital booking by conversation, in English or Hindi, backed by a local Llama 3 model.</p>
+        <ul class="gate-points">
+          <li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"/></svg>Chat or speak to book a doctor</li>
+          <li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6z"/></svg>Role-based access with full audit trail</li>
+          <li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20V10M12 20V4M19 20v-7"/></svg>Live schedule and demand analytics</li>
+        </ul>
+      </aside>
+      <section class="gate-form">
+        <div id="login-pane">
+          <h2>Sign in</h2>
+          <p class="muted">Accounts are created by an administrator.</p>
+          <div class="banner" id="gate-banner" hidden></div>
+          <form id="login-form" class="stack" novalidate>
+            <label class="field"><span>Email</span><input type="email" id="li-email" required autocomplete="username" placeholder="you@hospital.example"></label>
             <label class="field">
-              <span>Show</span>
-              <select id="audit-limit">
-                <option value="50">Last 50</option>
-                <option value="100" selected>Last 100</option>
-                <option value="500">Last 500</option>
-              </select>
+              <span>Password</span>
+              <span class="pw-wrap">
+                <input type="password" id="li-password" required autocomplete="current-password">
+                <button type="button" class="pw-toggle" data-toggle-pw="li-password" aria-label="Show password">Show</button>
+              </span>
             </label>
-            <button class="btn btn-ghost" id="audit-refresh">Refresh</button>
-          </div>
-          <div class="form-msg" id="audit-msg" role="status"></div>
-          <div class="table-wrap">
-            <table class="table" id="audit-table">
-              <thead><tr><th>When</th><th>Who</th><th>Role</th><th>Action</th><th>Resource</th><th>Details</th></tr></thead>
-              <tbody></tbody>
-            </table>
-          </div>
+            <button class="btn btn-primary btn-block" type="submit" id="login-submit">Sign in</button>
+            <div class="form-msg" id="login-msg" role="alert"></div>
+          </form>
+        </div>
+        <div id="setup-pane" hidden>
+          <h2>Set up the first admin</h2>
+          <p class="muted">No accounts exist yet. The account you create now becomes the administrator; everyone else is invited from the Users page.</p>
+          <form id="setup-form" class="stack">
+            <label class="field"><span>Full name</span><input id="su-name" required autocomplete="name"></label>
+            <label class="field"><span>Email</span><input type="email" id="su-email" required autocomplete="username"></label>
+            <label class="field">
+              <span>Password <em>(at least 8 characters)</em></span>
+              <span class="pw-wrap">
+                <input type="password" id="su-password" required minlength="8" autocomplete="new-password">
+                <button type="button" class="pw-toggle" data-toggle-pw="su-password" aria-label="Show password">Show</button>
+              </span>
+            </label>
+            <button class="btn btn-primary btn-block" type="submit">Create admin account</button>
+            <div class="form-msg" id="setup-msg" role="alert"></div>
+          </form>
         </div>
       </section>
-    </main>
+    </div>
   </div>
 
-  <!-- Sign-in dialog -->
-  <dialog id="auth-dialog" class="dialog">
-    <form method="dialog" class="dialog-close-form"><button class="icon-btn" aria-label="Close">&times;</button></form>
-    <div class="tabs" role="tablist">
-      <button class="tab active" data-tab="login" role="tab">Sign in</button>
-      <button class="tab" data-tab="register" role="tab">Create account</button>
+  <!-- ============ App shell ============ -->
+  <div id="app" hidden>
+    <header class="topbar">
+      <a class="brand" href="#">
+        <span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></span>
+        <span class="brand-name">Appointment Assistant</span>
+      </a>
+      <div class="account">
+        <div class="user-chip">
+          <span class="avatar" id="user-avatar"></span>
+          <span class="user-meta">
+            <span class="user-name" id="user-name"></span>
+            <span class="user-role" id="user-role"></span>
+          </span>
+        </div>
+        <button class="btn btn-ghost" id="signout-btn">Sign out</button>
+      </div>
+    </header>
+
+    <div class="layout">
+      <nav class="sidenav" aria-label="Sections">
+        <a href="#chat" data-view="chat" data-roles="admin,receptionist,patient">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"/></svg><span>Chat</span>
+        </a>
+        <a href="#book" data-view="book" data-roles="admin,receptionist,patient,doctor">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/></svg><span>Book</span>
+        </a>
+        <a href="#appointments" data-view="appointments" data-roles="admin,receptionist,doctor,patient">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/></svg><span id="nav-appts-label">Appointments</span>
+        </a>
+        <a href="#analytics" data-view="analytics" data-roles="admin,analyst">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20V10M12 20V4M19 20v-7"/></svg><span>Analytics</span>
+        </a>
+        <a href="#users" data-view="users" data-roles="admin">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.6 3.4-5.5 6.5-5.5s5.7 1.9 6.5 5.5M16 4.5a3.5 3.5 0 010 7M18.5 14.8c1.6.8 2.6 2.6 3 5.2"/></svg><span>Users</span>
+        </a>
+        <a href="#audit" data-view="audit" data-roles="admin">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6z"/></svg><span>Audit log</span>
+        </a>
+      </nav>
+
+      <main>
+        <!-- Chat -->
+        <section class="view" data-view="chat" hidden>
+          <div class="chat-shell">
+            <div class="chat-head">
+              <div>
+                <h1>Book by conversation</h1>
+                <p class="muted" id="chat-sub">Type or speak in English or Hindi. The assistant asks for anything missing.</p>
+              </div>
+              <div class="chat-head-actions">
+                <button class="btn btn-ghost btn-icon" id="speak-toggle" type="button" aria-pressed="false" title="Read replies aloud">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10v4h4l5 4V6L8 10zM16.5 8.5a5 5 0 010 7"/></svg>
+                  <span>Read aloud</span>
+                </button>
+                <button class="btn btn-ghost" id="new-chat-btn" type="button">New conversation</button>
+              </div>
+            </div>
+            <div class="messages" id="messages" aria-live="polite"></div>
+            <div class="quick-replies" id="quick-replies"></div>
+            <form class="composer" id="composer">
+              <button class="mic-btn" id="mic-btn" type="button" aria-pressed="false" title="Speak your answer" hidden>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0013 0M12 17.5V21"/></svg>
+              </button>
+              <input id="composer-input" type="text" autocomplete="off" maxlength="1000" placeholder="Type a message…" aria-label="Message">
+              <button class="btn btn-primary" type="submit" id="send-btn">
+                <span>Send</span>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+              </button>
+            </form>
+          </div>
+        </section>
+
+        <!-- Book -->
+        <section class="view" data-view="book" hidden>
+          <div class="page-head">
+            <h1>Book an appointment</h1>
+            <p class="muted">Pick a specialization and date, choose an open time, then confirm the patient details.</p>
+          </div>
+          <div class="book-grid">
+            <div class="card">
+              <h2>1. Choose a time</h2>
+              <div class="field-row">
+                <label class="field"><span>Specialization</span><select id="book-spec"></select></label>
+                <label class="field"><span>Date</span><input type="date" id="book-date"></label>
+              </div>
+              <div class="doctor-line" id="book-doctor"></div>
+              <div class="slot-grid" id="slot-grid"></div>
+              <div class="legend">
+                <span><i class="dot dot-open"></i>Open</span>
+                <span><i class="dot dot-taken"></i>Taken</span>
+                <span><i class="dot dot-picked"></i>Selected</span>
+              </div>
+            </div>
+            <div class="card">
+              <h2>2. Patient details</h2>
+              <div class="notice" id="book-notice" hidden></div>
+              <form id="book-form" class="stack">
+                <label class="field"><span>Full name</span><input id="bf-name" required></label>
+                <label class="field"><span>Email</span><input id="bf-email" type="email" required></label>
+                <label class="field"><span>Phone <em>(optional, with country code)</em></span><input id="bf-phone" type="tel" placeholder="+91 98765 43210"></label>
+                <label class="check"><input type="checkbox" id="bf-consent"> Patient agrees to SMS and email reminders</label>
+                <div class="summary" id="book-summary">No time selected yet.</div>
+                <button class="btn btn-primary btn-block" type="submit" id="book-submit" disabled>Confirm booking</button>
+                <div class="form-msg" id="book-msg" role="status"></div>
+              </form>
+            </div>
+          </div>
+        </section>
+
+        <!-- Appointments -->
+        <section class="view" data-view="appointments" hidden>
+          <div class="page-head page-head-row">
+            <div>
+              <h1 id="appts-title">Appointments</h1>
+              <p class="muted" id="appts-sub"></p>
+            </div>
+            <div class="tabs tabs-inline" role="tablist" id="appts-tabs">
+              <button class="tab active" type="button" data-tab="schedule" role="tab">Daily schedule</button>
+              <button class="tab" type="button" data-tab="history" role="tab">Patient history</button>
+            </div>
+          </div>
+
+          <div class="card" id="schedule-pane">
+            <div class="toolbar">
+              <div class="day-nav">
+                <button class="btn btn-ghost btn-icon" type="button" id="sch-prev" aria-label="Previous day"><svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg></button>
+                <input type="date" id="sch-date" aria-label="Schedule date">
+                <button class="btn btn-ghost btn-icon" type="button" id="sch-next" aria-label="Next day"><svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></button>
+                <button class="btn btn-ghost" type="button" id="sch-today">Today</button>
+              </div>
+              <label class="field"><span>Specialization</span><select id="sch-spec"><option value="">All</option></select></label>
+              <div class="status-filter" id="sch-status" role="group" aria-label="Filter by status"></div>
+            </div>
+            <div class="form-msg" id="sch-msg" role="status"></div>
+            <div class="table-wrap">
+              <table class="table" id="sch-table">
+                <thead><tr><th class="num">Time</th><th>Patient</th><th>Doctor</th><th>ID</th><th>Status</th><th class="actions-col"></th></tr></thead>
+                <tbody></tbody>
+              </table>
+            </div>
+            <p class="empty" id="sch-empty" hidden>No appointments on this day.</p>
+          </div>
+
+          <div class="card" id="history-pane" hidden>
+            <form class="toolbar" id="appts-form">
+              <label class="field grow">
+                <span>Patient email</span>
+                <input type="email" id="appts-email" required placeholder="patient@example.com">
+              </label>
+              <button class="btn btn-primary" type="submit">Show history</button>
+            </form>
+            <div class="form-msg" id="appts-msg" role="status"></div>
+            <div class="table-wrap">
+              <table class="table" id="appts-table" hidden>
+                <thead><tr><th>ID</th><th>Doctor</th><th>Date</th><th class="num">Time</th><th>Status</th><th>Booked on</th><th class="actions-col"></th></tr></thead>
+                <tbody></tbody>
+              </table>
+            </div>
+            <p class="empty" id="appts-empty" hidden>No appointments found for this email.</p>
+          </div>
+        </section>
+
+        <!-- Analytics -->
+        <section class="view" data-view="analytics" hidden>
+          <div class="page-head">
+            <h1>Demand analytics</h1>
+            <p class="muted">Bookings by status, specialization, doctor and day for the chosen period.</p>
+          </div>
+          <form class="toolbar card" id="analytics-form">
+            <label class="field"><span>From</span><input type="date" id="an-start"></label>
+            <label class="field"><span>To</span><input type="date" id="an-end"></label>
+            <div class="range-chips" role="group" aria-label="Quick ranges">
+              <button type="button" class="chip" data-range="7">Next 7 days</button>
+              <button type="button" class="chip" data-range="-7">Last 7 days</button>
+              <button type="button" class="chip" data-range="30">±30 days</button>
+            </div>
+            <button class="btn btn-primary" type="submit">Update</button>
+            <div class="form-msg" id="an-msg" role="status"></div>
+          </form>
+          <div class="tiles" id="an-tiles"></div>
+          <div class="an-grid">
+            <div class="card">
+              <h2>Appointments by day</h2>
+              <div class="colchart" id="an-days"></div>
+              <details class="data-table">
+                <summary>View as table</summary>
+                <div class="table-wrap"><table class="table" id="an-days-table"></table></div>
+              </details>
+            </div>
+            <div class="card">
+              <h2>Demand by specialization</h2>
+              <div class="barlist" id="an-specs"></div>
+            </div>
+            <div class="card">
+              <h2>Appointments by doctor</h2>
+              <div class="barlist" id="an-doctors"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Users -->
+        <section class="view" data-view="users" hidden>
+          <div class="page-head page-head-row">
+            <div>
+              <h1>Users</h1>
+              <p class="muted">Only people listed here can sign in. Disable an account to revoke access immediately.</p>
+            </div>
+            <button class="btn btn-primary" type="button" id="add-user-btn">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Add user
+            </button>
+          </div>
+          <div class="card">
+            <div class="toolbar">
+              <label class="field grow"><span>Search</span><input type="search" id="users-search" placeholder="Name or email"></label>
+              <label class="field"><span>Role</span>
+                <select id="users-role-filter">
+                  <option value="">All roles</option>
+                  <option value="admin">Admin</option>
+                  <option value="receptionist">Receptionist</option>
+                  <option value="doctor">Doctor</option>
+                  <option value="patient">Patient</option>
+                  <option value="analyst">Analyst</option>
+                </select>
+              </label>
+            </div>
+            <div class="form-msg" id="users-msg" role="status"></div>
+            <div class="table-wrap">
+              <table class="table" id="users-table">
+                <thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Access</th><th>Created</th></tr></thead>
+                <tbody></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- Audit -->
+        <section class="view" data-view="audit" hidden>
+          <div class="page-head">
+            <h1>Audit log</h1>
+            <p class="muted">Sign-ins, failed sign-ins and every sensitive staff action, newest first.</p>
+          </div>
+          <div class="card">
+            <div class="toolbar">
+              <label class="field"><span>Show</span>
+                <select id="audit-limit">
+                  <option value="50">Last 50</option>
+                  <option value="100" selected>Last 100</option>
+                  <option value="500">Last 500</option>
+                </select>
+              </label>
+              <label class="field grow"><span>Filter</span><input type="search" id="audit-search" placeholder="Action, email or resource"></label>
+              <button class="btn btn-ghost" type="button" id="audit-refresh">Refresh</button>
+            </div>
+            <div class="form-msg" id="audit-msg" role="status"></div>
+            <div class="table-wrap">
+              <table class="table" id="audit-table">
+                <thead><tr><th>When</th><th>Who</th><th>Role</th><th>Action</th><th>Resource</th><th>Details</th></tr></thead>
+                <tbody></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+      </main>
     </div>
-    <form id="login-form" class="stack">
-      <label class="field"><span>Email</span><input type="email" id="li-email" required autocomplete="username"></label>
-      <label class="field"><span>Password</span><input type="password" id="li-password" required autocomplete="current-password"></label>
-      <button class="btn btn-primary btn-block" type="submit">Sign in</button>
-      <div class="form-msg" id="login-msg" role="status"></div>
-    </form>
-    <form id="register-form" class="stack" hidden>
-      <label class="field"><span>Name</span><input id="rg-name" required autocomplete="name"></label>
-      <label class="field"><span>Email</span><input type="email" id="rg-email" required autocomplete="username"></label>
-      <label class="field"><span>Password</span><input type="password" id="rg-password" required minlength="8" autocomplete="new-password"></label>
-      <label class="field">
-        <span>Role</span>
-        <select id="rg-role">
-          <option value="patient">Patient</option>
-          <option value="admin">Admin</option>
-          <option value="receptionist">Receptionist</option>
-          <option value="doctor">Doctor</option>
-          <option value="analyst">Analyst</option>
-        </select>
-      </label>
-      <p class="hint">Only the very first account can pick a staff role. After that, admins create staff accounts.</p>
-      <button class="btn btn-primary btn-block" type="submit">Create account</button>
-      <div class="form-msg" id="register-msg" role="status"></div>
-    </form>
-  </dialog>
+  </div>
 
   <!-- Reschedule dialog -->
   <dialog id="resched-dialog" class="dialog">
     <form method="dialog" class="dialog-close-form"><button class="icon-btn" aria-label="Close">&times;</button></form>
     <h2>Reschedule <span id="rs-id"></span></h2>
+    <p class="muted" id="rs-who"></p>
     <form id="resched-form" class="stack">
       <label class="field"><span>New date</span><input type="date" id="rs-date" required></label>
       <label class="field"><span>New time</span><select id="rs-time" required></select></label>
       <button class="btn btn-primary btn-block" type="submit">Move appointment</button>
       <div class="form-msg" id="rs-msg" role="status"></div>
+    </form>
+  </dialog>
+
+  <!-- Confirm dialog -->
+  <dialog id="confirm-dialog" class="dialog">
+    <h2 id="cf-title"></h2>
+    <p class="muted" id="cf-body"></p>
+    <div class="dialog-actions">
+      <button class="btn btn-ghost" type="button" id="cf-cancel">Keep it</button>
+      <button class="btn btn-danger-solid" type="button" id="cf-ok">Confirm</button>
+    </div>
+  </dialog>
+
+  <!-- Add user dialog -->
+  <dialog id="user-dialog" class="dialog">
+    <form method="dialog" class="dialog-close-form"><button class="icon-btn" aria-label="Close">&times;</button></form>
+    <h2>Add a user</h2>
+    <form id="user-form" class="stack">
+      <label class="field"><span>Full name</span><input id="uf-name" required></label>
+      <label class="field"><span>Email</span><input type="email" id="uf-email" required></label>
+      <label class="field"><span>Role</span>
+        <select id="uf-role">
+          <option value="patient">Patient</option>
+          <option value="receptionist">Receptionist</option>
+          <option value="doctor">Doctor</option>
+          <option value="analyst">Analyst</option>
+          <option value="admin">Admin</option>
+        </select>
+      </label>
+      <label class="field">
+        <span>Temporary password</span>
+        <span class="pw-wrap">
+          <input type="text" id="uf-password" required minlength="8" autocomplete="off">
+          <button type="button" class="pw-toggle" id="uf-generate">Generate</button>
+        </span>
+      </label>
+      <p class="hint">Share the password with the person securely. They sign in with this email and password.</p>
+      <button class="btn btn-primary btn-block" type="submit">Create account</button>
+      <div class="form-msg" id="uf-msg" role="status"></div>
     </form>
   </dialog>
 

@@ -2,11 +2,19 @@ import base64
 import hashlib
 import hmac
 import json
+import logging
 import os
 import secrets
 import time
 
-SECRET_KEY = os.getenv("APP_SECRET_KEY", "change-this-secret-before-production")
+logger = logging.getLogger(__name__)
+
+SECRET_KEY = os.getenv("APP_SECRET_KEY")
+if not SECRET_KEY:
+    # Never fall back to a known string: anyone could forge tokens with it.
+    # A random per-process key is safe; tokens simply stop working after a restart.
+    SECRET_KEY = secrets.token_urlsafe(48)
+    logger.warning("APP_SECRET_KEY is not set; using a random key. Sign-ins will not survive a restart.")
 TOKEN_TTL_SECONDS = int(os.getenv("AUTH_TOKEN_TTL_SECONDS", "86400"))
 
 
