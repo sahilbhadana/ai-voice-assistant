@@ -1,12 +1,17 @@
 # AI Voice Assistant Appointment Booking API
 
-A FastAPI backend for conversational medical appointment booking. The system supports multi-turn chat, local LLM intent extraction, date-aware scheduling, patient profiles, notification consent, SMS/email notifications, staff operations, external system sync, audit logging, and demand analytics.
+A FastAPI backend and browser UI for conversational medical appointment booking. Patients and staff book by typing or speaking in English or Hindi; a local Llama 3 model turns each message into booking fields, and plain Python plus PostgreSQL make every booking decision. The system also covers date-aware scheduling, patient profiles, notification consent, SMS/email notifications, staff operations, external system sync, audit logging, and demand analytics.
+
+Every endpoint requires sign-in, and only accounts created by an administrator can sign in.
 
 ## Features
 
-- Conversational booking flow with session memory
+- Web UI with sign-in screen, chat, booking, daily schedule, analytics, user management and audit log
+- Voice input and read-aloud replies in the chat (browser speech recognition and synthesis)
+- Conversational booking flow with session memory and tap-to-answer suggestions
 - English/Hindi response support in the chat flow
 - LLM-based intent extraction with Ollama/Llama 3
+- Sign-in required on every endpoint; admin-managed accounts, instant revoke and login lockout
 - Date-aware doctor availability and appointment booking
 - Patient profile and appointment history tracking
 - Signed bearer-token authentication
@@ -20,6 +25,7 @@ A FastAPI backend for conversational medical appointment booking. The system sup
 - Audit logs for sensitive staff actions
 - Alembic migration scaffolding
 - Optional background SMS reminder scheduler
+- Automated access-control tests and a demo data loader
 
 ## Tech Stack
 
@@ -31,6 +37,8 @@ A FastAPI backend for conversational medical appointment booking. The system sup
 - Pydantic
 - Twilio
 - Ollama/Llama 3
+- Plain HTML, CSS and JavaScript frontend (no build step), Web Speech API for voice
+- Python `unittest` with FastAPI's `TestClient` for tests
 
 ## Setup
 
@@ -52,6 +60,8 @@ Copy the example file:
 cp .env.example .env
 ```
 
+The app reads settings from environment variables and does not load `.env` by itself. Either set them in the shell that runs the server (for example `$env:APP_SECRET_KEY = "..."` in PowerShell), or let Uvicorn load the file: `pip install python-dotenv`, then start with `uvicorn app.main:app --reload --env-file .env`.
+
 Important environment variables:
 
 ```bash
@@ -59,6 +69,11 @@ DATABASE_URL=postgresql://postgres:password@localhost/hospital_ai
 APP_SECRET_KEY=replace-with-a-long-random-secret
 AUTH_TOKEN_TTL_SECONDS=86400
 PUBLIC_API_BASE_URL=http://127.0.0.1:8000
+
+ALLOW_PUBLIC_REGISTRATION=false
+MAX_FAILED_LOGINS=5
+FAILED_LOGIN_WINDOW_SECONDS=900
+LOGIN_LOCKOUT_SECONDS=900
 
 SMTP_SERVER=smtp.gmail.com
 SMTP_PORT=587
@@ -88,6 +103,8 @@ For existing databases or production-style schema changes, use Alembic:
 ```bash
 alembic upgrade head
 ```
+
+For quick local experiments you can also point `DATABASE_URL` at SQLite, for example `sqlite:///./local.db`.
 
 ### 4. Load Demo Data (optional)
 
@@ -147,7 +164,22 @@ Nothing is visible until you sign in. On a brand-new database the sign-in page a
 | Users | Admin | Create accounts, change roles, and disable or re-enable sign-in |
 | Audit log | Admin | Sign-ins, failed sign-ins and every sensitive staff action, with search |
 
-Voice input works in Chrome and Edge. Speech is recognised by the browser's own speech service, not by this server.
+Voice input works in Chrome and Edge on `localhost` or HTTPS, after the browser asks for microphone permission. Speech is recognised by the browser's own speech service, not by this server. Spoken answers such as "one" or "Hindi" at the language step are mapped to the right option.
+
+Other interactive details: session expiry returns you to the sign-in page with a message, wrong passwords shake the form, cancellations ask for confirmation, and changed rows briefly highlight.
+
+### Demo Walkthrough
+
+With demo data loaded (see Setup step 4), this order shows every feature in about five minutes:
+
+1. Enter a wrong password to show the error, then sign in as `admin@clinic.example`.
+2. Show today's schedule, step to tomorrow, filter by status, and cancel an appointment.
+3. Click a patient's email to open their full history.
+4. Open Users, add a user, then disable `doctor@clinic.example`.
+5. Sign out and try to sign in as the doctor: access is refused.
+6. Sign in as `patient@clinic.example` and book by voice: tap the mic, say "Hindi" or "English", then the specialization and time.
+7. Sign back in as admin and open the audit log to show every step recorded.
+8. Open Analytics and click a day on the chart to jump to its schedule.
 
 ## Authentication
 
@@ -262,17 +294,45 @@ Response includes signed action tokens:
 }
 ```
 
+### Doctors
+
+Any signed-in user.
+
+```http
+GET /doctors
+Authorization: Bearer <access_token>
+```
+
+Returns every doctor with name and specialization; the UI uses it for its drop-downs.
+
 ### Availability
+
+Any signed-in user.
 
 ```http
 GET /availability?specialization=cardiologist&date=2026-04-22
+Authorization: Bearer <access_token>
 ```
 
 ### Slots
 
+Any signed-in user.
+
 ```http
 GET /slots?specialization=cardiologist&date=2026-04-22
+Authorization: Bearer <access_token>
 ```
+
+### Daily Schedule
+
+Requires role: `admin`, `receptionist`, or `doctor`.
+
+```http
+GET /appointments?date=2026-04-22&specialization=cardiologist
+Authorization: Bearer <access_token>
+```
+
+Returns every appointment on that day (today if `date` is omitted) with patient, doctor, specialization, time and status, sorted by time. `specialization` is optional.
 
 ### History
 
@@ -347,6 +407,18 @@ Authorization: Bearer <access_token>
   "text": "Book appointment"
 }
 ```
+
+Responses can include:
+
+| Field | When |
+| --- | --- |
+| `response` | Always: the assistant's reply text |
+| `options` | When asking for a time preference (earliest, any time, morning, afternoon) |
+| `suggested_slots` | When offering times, either after a preference is chosen or when the requested time is taken. Reply with a time or "yes" for the first one |
+| `booking_result` | After a successful booking |
+| `error: "llm_unavailable"` | When Ollama cannot be reached |
+
+The success message only says a confirmation email was sent when sending actually worked.
 
 Session locks can pause a conversation while staff reviews it.
 
@@ -484,7 +556,9 @@ The report includes:
 - appointments by day
 - appointments by doctor
 - demand by specialization
-- slot utilization percentage
+- capacity used per specialization (`utilization_percent`)
+
+Slots repeat every day, so capacity for a period is daily slots × days in the period. `utilization_percent` is the share of that capacity taken by booked, rescheduled, completed or no-show appointments; cancelled appointments free their slot. Each specialization row also returns `occupied_slots` and `capacity`, and `period.days` gives the number of days used.
 
 ## Audit Logs
 
@@ -495,7 +569,7 @@ GET /audit/logs?limit=100
 Authorization: Bearer <access_token>
 ```
 
-Audited actions include booking, history access, cancel/reschedule, consent access, session locks, integration syncs, analytics access, and audit log reads.
+Audited actions include sign-ins, failed sign-ins (with whether the account was locked), first-admin setup, user creation and changes, booking, AI booking, schedule and history access, cancel/reschedule, consent access, session locks, integration syncs, analytics access, and audit log reads.
 
 ## AI Booking Endpoints
 
@@ -523,6 +597,55 @@ Patients always book for their own account. Staff must also send `patient_name` 
 - Configure SMTP credentials before relying on email confirmations.
 - Keep `ENABLE_REMINDER_SCHEDULER=false` during local testing unless you intentionally want background reminder scans.
 - The in-memory session store is simple and resets when the app restarts. Redis would be the next step for production sessions.
+- Login lockout counters and chat-session owners are also kept in memory, per server process. Run one process, or move them to Redis, before scaling out.
+- The UI keeps the sign-in token in the browser's local storage. Serve it over HTTPS outside local development.
+
+## Project Structure
+
+```text
+app/
+  main.py                     App setup, routers, serves frontend/ at /ui/
+  api/routes.py               Auth, users, booking, schedule, consent, integrations, analytics, audit
+  api/chat_routes.py          /chat (signed-in, session bound to its user)
+  api/ai_routes.py            /ai/extract
+  api/ai_booking_routes.py    /ai/book
+  services/                   Booking, conversation, LLM, auth, security, analytics, notifications, integrations
+  db/                         SQLAlchemy engine and models
+frontend/                     Web UI: index.html, styles.css, app.js
+scripts/seed_demo.py          Demo doctors, accounts and appointments
+tests/test_auth.py            Access-control and chat tests
+alembic/                      Database migrations
+```
+
+## Recent Changes
+
+**Web UI**
+- Browser UI served at `/ui/` with chat, booking, appointments, analytics, users and audit pages, light and dark themes, and phone layout.
+- Chat quick replies for language, specialization, time preference and suggested times; booking confirmation card.
+- Voice input and read-aloud replies in the chat.
+- Daily schedule with day navigation, status filters, confirm dialogs and click-through to patient history.
+- Analytics chart days open that day's schedule.
+
+**Access control**
+- Every endpoint requires sign-in except the public ones listed under Authentication.
+- Public registration only creates the first admin; admins create, edit and disable accounts (`GET/POST/PATCH /auth/users`).
+- Login lockout after repeated failures; sign-ins and failures are audited.
+- A missing `APP_SECRET_KEY` no longer falls back to a known string.
+- Chat sessions are bound to their user; patients book only for themselves through chat, `/book` and `/ai/book`.
+- `/ai/book` no longer books for a hard-coded placeholder user.
+
+**Backend**
+- New endpoints: `GET /doctors`, `GET /appointments` (daily schedule), `GET /auth/setup`.
+- Chat offers matching times once a time preference is chosen and returns them as `suggested_slots`.
+- Chat skips the LLM for name, email and phone answers, and reports an offline LLM instead of failing.
+- Chat no longer claims a confirmation email was sent when it was not.
+- Analytics utilization now measures capacity used over the period instead of exceeding 100%.
+- Email lookups at sign-in ignore letter case.
+- SQLite works for local runs and tests.
+
+**Tooling**
+- `tests/test_auth.py`: 14 tests, including one that fails if any non-public route answers without a token.
+- `scripts/seed_demo.py`: demo doctors, one account per role and sample appointments.
 
 ## Author
 
