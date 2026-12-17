@@ -167,7 +167,17 @@ def handle_conversation(session_id, text, db):
 
     # Ask for specific time if preference is set but time not selected
     if session.get("time_preference") and not session.get("time"):
-        return {"response": get_response_text(language, "time_selection_prompt")}
+        matching_slots = get_available_slots(
+            db,
+            session["doctor_specialization"],
+            session.get("time_preference")
+        )
+        if matching_slots:
+            session["suggested_slots"] = matching_slots
+        return {
+            "response": get_response_text(language, "time_selection_prompt"),
+            "suggested_slots": matching_slots
+        }
 
     # Step 5: Booking
     result = book_appointment(
@@ -195,7 +205,8 @@ def handle_conversation(session_id, text, db):
             session["suggested_slots"] = available_slots
 
             return {
-                "response": f"{session['time']} {get_response_text(language, 'slot_unavailable')} {', '.join(available_slots)}"
+                "response": f"{session['time']} {get_response_text(language, 'slot_unavailable')} {', '.join(available_slots)}",
+                "suggested_slots": available_slots
             }
 
         else:

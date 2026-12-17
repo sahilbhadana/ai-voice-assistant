@@ -1,6 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 from app.db.database import SessionLocal
+from app.db.models import Doctor
 from app.schemas.booking import (
     AnalyticsRequest,
     AppointmentActionRequest,
@@ -68,6 +69,16 @@ def book(
         raise HTTPException(status_code=400, detail=result["error"])
     write_audit_log(db, user, "book_appointment", "appointment", result["appointment"]["id"])
     return result
+
+
+@router.get("/doctors")
+def doctors(db: Session = Depends(get_db)):
+    return {
+        "doctors": [
+            {"id": doctor.id, "name": doctor.name, "specialization": doctor.specialization}
+            for doctor in db.query(Doctor).order_by(Doctor.specialization, Doctor.name).all()
+        ]
+    }
 
 
 @router.get("/availability")

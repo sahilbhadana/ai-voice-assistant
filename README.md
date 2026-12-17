@@ -107,6 +107,26 @@ API docs:
 http://127.0.0.1:8000/docs
 ```
 
+## Web UI
+
+The repo includes a browser UI in `frontend/` (plain HTML, CSS and JavaScript, no build step). FastAPI serves it at:
+
+```text
+http://127.0.0.1:8000/ui/
+```
+
+| Section | Who can use it | What it does |
+| --- | --- | --- |
+| Chat | Everyone | Multi-turn booking chat over `/chat`, with tap-to-answer chips for language, specialization, time preference and suggested slots |
+| Book | Everyone can view; patient, receptionist and admin can book | Pick a specialization and date, see open and taken times, and book through `/book` |
+| Appointments | Admin, receptionist, doctor, patient | Look up history by email; staff can reschedule or cancel |
+| Analytics | Admin, analyst | Status totals, appointments by day, demand by specialization and by doctor |
+| Audit log | Admin | Recent sensitive staff actions |
+
+Sign in or create an account from the top-right button. The first account created can choose any role, so create an admin first.
+
+The UI reads doctors from `GET /doctors`. Add doctors and slots to the database before booking.
+
 ## Authentication
 
 The API uses signed bearer tokens. Passwords are stored with PBKDF2 hashes.
